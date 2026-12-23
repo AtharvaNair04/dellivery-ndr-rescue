@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dellivery · NDR Rescue</title>
+<style>
+:root{font:15px/1.5 'Segoe UI',system-ui,sans-serif;color:#172925;background:#f2f5f1;--green:#174d3d;--border:#dbe5dc}*{box-sizing:border-box}body{margin:0}header{background:#112e26;color:white;padding:18px max(22px,calc((100vw - 1240px)/2));display:flex;align-items:center;gap:14px}header b{font-size:20px}header span{color:#afd8c7} main{max-width:1280px;margin:auto;padding:28px 20px}h1,h2,p{margin:0}h1{font-size:32px;letter-spacing:-.04em;margin-bottom:18px}h2{font-size:18px}button,input,select{font:inherit;border:1px solid var(--border);border-radius:8px;padding:9px 12px;background:white;color:inherit}button{cursor:pointer}button.primary{background:var(--green);color:white;border-color:var(--green)}button:hover{filter:brightness(.95)}button:disabled{opacity:.5;cursor:default}a{color:var(--green)}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}.card,.panel{background:white;border:1px solid var(--border);border-radius:14px}.card{padding:16px;color:#436056}.card strong{display:block;color:#172925;font-size:28px}.layout{display:grid;grid-template-columns:minmax(300px,5fr) minmax(300px,7fr);gap:16px}.panel{overflow:hidden}.bar{padding:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--border)}.bar input{min-width:110px;flex:1}.rows{max-height:560px;overflow:auto}.row{width:100%;display:flex;justify-content:space-between;gap:8px;border:0;border-bottom:1px solid var(--border);border-radius:0;text-align:left;padding:13px 15px}.row[aria-current=true]{background:#e3f2e9}.muted,small{color:#53695e}.status{align-self:center;color:var(--green);font-size:13px;white-space:nowrap}.timeline{padding:14px;display:grid;align-content:start;gap:9px;min-height:230px;max-height:480px;overflow:auto;background:#f6f8f4}.event{font-size:12px;color:#576d60;text-align:center}.bubble{padding:8px 12px;background:white;border:1px solid var(--border);border-radius:12px;max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere;justify-self:start}.bubble.customer{background:#d5efdf;justify-self:end}.bubble small{display:block;font-size:11px}.composer{display:flex;padding:12px;gap:8px;border-top:1px solid var(--border)}.composer input{flex:1;min-width:0}.notice{color:#8b3d24;min-height:24px;margin-top:10px}.chat{max-width:680px}.chat .timeline{min-height:55vh}.empty{padding:18px;color:#53695e}form[hidden],section[hidden],button[hidden]{display:none}@media(max-width:750px){.layout{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,1fr)}.rows{max-height:320px}}
+</style>
+</head>
+<body>
+<header><b>Dellivery</b><span id="surface">NDR Rescue</span></header>
+<main id="app">
+<section id="ops">
+<h1>Delivery exceptions</h1>
+<div class="cards" id="metrics" aria-label="Pilot metrics"></div>
+<div class="layout">
+<section class="panel" aria-label="Shipments">
+<div class="bar"><input id="search" type="search" placeholder="Search AWB or brand" aria-label="Search shipments">
+<select id="filter" aria-label="Status filter"><option value="">All statuses</option></select></div>
+<form id="demo" class="bar" hidden>
+<select id="reason" aria-label="Failure reason"><option value="CUSTOMER_NOT_REACHABLE">Unreachable</option><option value="ADDRESS_ISSUE">Wrong address</option><option value="COD_NOT_READY">COD unavailable</option><option value="CUSTOMER_REFUSED">Refused</option><option value="NOT_ORDERED">Not ordered</option></select>
+<select id="lang" aria-label="Customer language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+<button class="primary">Start demo</button></form>
+<div id="rows" class="rows"></div>
+</section>
+<section class="panel" aria-label="Conversation">
+<div class="bar"><h2 id="detail">Shipment timeline</h2><a id="customerLink" target="_blank" rel="noopener" hidden>Open customer chat</a><button type="button" id="takeover" hidden></button></div>
+<div id="timeline" class="timeline" aria-label="Shipment events"></div>
+<form id="operator" class="composer" hidden><input aria-label="Operator message" maxlength="2000" required placeholder="Type a reply"><button class="primary">Send</button></form>
+</section>
+</div>
+</section>
+<section class="panel" id="chat" hidden>
+<div class="bar"><h2>Delivery support</h2><span class="muted" id="chatStatus"></span></div>
+<div id="chatTimeline" class="timeline" aria-label="Messages"></div>
+<form id="customer" class="composer"><input aria-label="Customer message" maxlength="2000" required placeholder="Type a message"><button class="primary">Send</button></form>
+</section>
+<p id="notice" class="notice" role="status"></p>
+<form id="login" class="bar" hidden><input type="password" required placeholder="Ops access token" aria-label="Ops access token"><button class="primary">Sign in</button></form>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id)
+const chatId = location.pathname.startsWith('/chat/') ? location.pathname.split('/').pop() : null
+let selected, snapshot, opsToken = sessionStorage.getItem('opsToken') || ''
+const names = {open:'Awaiting reply',human:'With ops',reattempt:'Re-attempt scheduled',address_update:'Address updated',prepaid:'Switched to prepaid',rto:'Return confirmed',opt_out:'Opted out',close_politely:'Closed'}
+for (const [value,label] of Object.entries(names)) $('filter').add(new Option(label,value))
+function node(tag, label, className) {
+  const element = document.createElement(tag)
+  element.textContent = label
+  if (className) element.className = className
+  return element
+}
+async function api(path, data) {
+  const headers = {}
+  if (path.startsWith('/api/ops') && opsToken) headers.Authorization = 'Bearer ' + opsToken
+  if (data) headers['Content-Type'] = 'application/json'
+  const response = await fetch(path, {headers, method:data ? 'POST' : 'GET', body:data ? JSON.stringify(data) : undefined})
+  if (!response.ok) {
+    if (response.status === 401) $('login').hidden = false
+    throw new Error((await response.json()).error)
+  }
+  return response.json()
+}
+function timeline(target, events) {
+  const stamp = JSON.stringify(events)
+  if (target.dataset.stamp === stamp) return
+  const bottom = target.scrollHeight - target.scrollTop - target.clientHeight < 50
+  target.dataset.stamp = stamp
+  target.replaceChildren(...events.map(event => {
+    const time = new Date(event.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})
+    if (event.type !== 'message') return node('div', event.type.replaceAll('_',' ') + (event.action ? ' · ' + (names[event.action] || event.action) : '') + ' · ' + time, 'event')
+    const bubble = node('div',event.text,'bubble ' + event.role)
+    bubble.append(node('small',event.role + ' · ' + time))
+    return bubble
+  }))
+  if (bottom) target.scrollTop = target.scrollHeight
+}
+function renderOps() {
+  if (!snapshot) return
+  const {conversations, metrics, demo} = snapshot
+  $('demo').hidden = !demo
+  $('metrics').replaceChildren(...[
+    ['Contacted',metrics.contacted], ['Resolved',metrics.resolved],
+    ['Rescue actions',metrics.rescuePercent.toFixed(1) + '%'],
+    ['Median time to resolve',metrics.medianMinutes === null ? '—' : metrics.medianMinutes.toFixed(1) + ' min']
+  ].map(([label,value]) => {
+    const card = node('div',label,'card')
+    card.append(node('strong',value))
+    return card
+  }))
+  const search = $('search').value.toLowerCase()
+  const visible = conversations.filter(c => (!$('filter').value || c.status === $('filter').value) && (c.awb + ' ' + c.brand).toLowerCase().includes(search))
+  $('rows').replaceChildren(...visible.map(c => {
+    const row = node('button','','row')
+    const left = node('span',c.awb)
+    left.append(document.createElement('br'),node('small',(c.brand || '') + ' · ' + c.reason.replaceAll('_',' ').toLowerCase()))
+    row.append(left,node('span',names[c.status] || c.status,'status'))
+    row.setAttribute('aria-current',String(c.id === selected))
+    row.onclick = () => { selected = c.id; renderOps() }
+    return row
+  }))
+  if (!visible.length) $('rows').append(node('p','No shipments match.','empty'))
+  const c = conversations.find(item => item.id === selected)
+  $('detail').textContent = c?.awb || 'Shipment timeline'
+  $('customerLink').hidden = !c
+  if (c) $('customerLink').href = '/chat/' + c.id
+  $('takeover').hidden = !c || !['open','human'].includes(c.status)
+  $('takeover').textContent = c?.status === 'human' ? 'Resume automation' : 'Take over'
+  $('operator').hidden = c?.status !== 'human'
+  timeline($('timeline'),c?.timeline || [])
+}
+async function refresh() {
+  try {
+    if (chatId) {
+      const c = await api('/api/chat/' + chatId)
+      $('chatStatus').textContent = names[c.status] || c.status
+      $('customer').hidden = ['opt_out','close_politely'].includes(c.status)
+      timeline($('chatTimeline'),c.timeline)
+    } else {
+      snapshot = await api('/api/ops')
+      $('login').hidden = true
+      renderOps()
+    }
+  } catch (error) { $('notice').textContent = error.message }
+}
+function handle(form, work) {
+  form.onsubmit = async event => {
+    event.preventDefault()
+    $('notice').textContent = ''
+    const button = form.querySelector('button')
+    button.disabled = true
+    try { await work(); await refresh() }
+    catch (error) { $('notice').textContent = error.message }
+    finally { button.disabled = false }
+  }
+}
+$('app').classList.toggle('chat',!!chatId)
+$('chat').hidden = !chatId
+$('ops').hidden = !!chatId
+$('surface').textContent = chatId ? 'Customer chat' : 'NDR Rescue'
+$('search').oninput = renderOps
+$('filter').onchange = renderOps
+$('takeover').onclick = async () => {
+  try {
+    const c = snapshot.conversations.find(item => item.id === selected)
+    await api('/api/ops/' + selected + '/takeover',{active:c.status !== 'human'})
+    await refresh()
+  } catch (error) { $('notice').textContent = error.message }
+}
+handle($('login'),async () => {
+  opsToken = $('login').querySelector('input').value
+  sessionStorage.setItem('opsToken',opsToken)
+  $('login').reset()
+})
+handle($('demo'),async () => {
+  const result = await api('/api/ops/demo',{reason:$('reason').value,lang:$('lang').value})
+  selected = result.id
+})
+handle($('operator'),async () => {
+  await api('/api/ops/' + selected + '/messages',{text:$('operator').querySelector('input').value})
+  $('operator').reset()
+})
+handle($('customer'),async () => {
+  await api('/api/chat/' + chatId + '/messages',{text:$('customer').querySelector('input').value})
+  $('customer').reset()
+})
+await refresh()
+setInterval(refresh,3000)
+</script>
+</body>
+</html>
