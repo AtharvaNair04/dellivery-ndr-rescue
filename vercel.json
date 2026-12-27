@@ -1,0 +1,12 @@
+{
+  "framework": null, "outputDirectory": "public",
+  "functions": {"api/rescue.mjs": {"includeFiles": "index.html", "maxDuration": 60}},
+  "rewrites": [
+    {"source": "/", "destination": "/api/rescue?__route=/"},
+    {"source": "/health", "destination": "/api/rescue?__route=/health"},
+    {"source": "/chat/:id", "destination": "/api/rescue?__route=/chat/:id"},
+    {"source": "/api/:path*", "destination": "/api/rescue?__route=/api/:path*"}
+  ],
+  "crons": [{"path": "/api/maintenance", "schedule": "0 0 * * *"}]
+}
+

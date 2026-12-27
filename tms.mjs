@@ -70,3 +70,7 @@ export function write(key, c, outcome, token) {
   }[action]
   return request(key, '/v1/shipments/' + encodeURIComponent(c.awb) + '/' + endpoint, body, token)
 }
+export async function openPage(key, page) {
+  const data = await request(key, '/v1/ndr?status=open&per_page=50&page=' + page)
+  return {items: events(data), nextPage: data.next_page}
+}

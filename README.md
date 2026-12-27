@@ -39,3 +39,9 @@ OpenAI Codex authored the initial implementation, tests and documentation from t
 Dellivery NDR Rescue helps customers resolve failed deliveries through an English, Hindi, Hinglish or Tamil web chat and gives ops a shared timeline and takeover controls.
 A Node.js and SQLite service polls the TMS, confirms structured outcomes, and writes them with stable idempotency keys.
 The next pilot step is to connect an outbound channel and measure completed deliveries and returns against a matched comparison cohort.
+
+## Vercel Hobby deployment
+
+Import the repo into a Hobby project using the Other preset and the repo root. Connect a Neon Free Postgres database and set its pooled connection string as `DATABASE_URL` for production. Set `DEMO_MODE=true` for an isolated public demo, `ENABLE_EVAL=true` for the evaluator, and independently generated `EVAL_KEY_SECRET` and `CRON_SECRET` values. Generate each with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Keep these values in the Vercel dashboard. The evaluation secret must stay stable across deployments so pending conversations retain access to their encrypted sandbox keys.
+
+The web console and customer chat process overdue reminders when opened. Vercel Hobby also invokes the bearer-protected `GET /api/maintenance` daily. Use a free external HTTP scheduler with `Authorization: Bearer <CRON_SECRET>` for more timely unattended reminders. If `TMS_API_KEY` is set, each maintenance request additionally fetches one page from the tenant's open NDR feed and advances its persisted cursor. Keep `TMS_API_KEY` unset for the public demo. Evaluation hooks accept evaluator-supplied sandbox keys and preserve the original routes. Local use continues with `node server.mjs` and SQLite when `DATABASE_URL` is unset.
